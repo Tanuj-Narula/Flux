@@ -8,11 +8,9 @@ export default function WindowManager() {
     <>
       {windows.map((window) => (
         <WindowFrame key={window.id} window={window}>
-          <div className="p-4">
-            <h2 className="text-lg font-semibold">{window.title}</h2>
+          <h2 className="text-lg font-semibold">{window.title}</h2>
 
-            <p className="text-sm opacity-60">Window type: {window.type}</p>
-          </div>
+          <p className="text-sm text-white/50">Window type: {window.type}</p>
         </WindowFrame>
       ))}
     </>

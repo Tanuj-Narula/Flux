@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUp, Sparkles } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 
 const suggestions = [
   "Plan a project",

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { UserCircle, ChevronDown } from "lucide-react";
 
 export default function TopBar() {
-  const [time, setTime] = useState(new Date());
+  const [time, setTime] = useState(() => new Date());
 
   useEffect(() => {
     const interval = setInterval(() => {

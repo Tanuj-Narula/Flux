@@ -4,7 +4,13 @@ import {
   Sparkles,
   History,
   Settings,
+  FileText,
+  CheckSquare,
+  Calculator,
+  AppWindow,
 } from "lucide-react";
+
+import useWindowStore from "../../stores/useWindowStore";
 
 const dockItems = [
   { id: "workspaces", icon: LayoutGrid, label: "Workspaces" },
@@ -14,9 +20,55 @@ const dockItems = [
   { id: "settings", icon: Settings, label: "Settings" },
 ];
 
+const applications = [
+  {
+    type: "notes",
+    title: "Notes",
+    icon: FileText,
+  },
+  {
+    type: "tasks",
+    title: "Tasks",
+    icon: CheckSquare,
+  },
+  {
+    type: "calculator",
+    title: "Calculator",
+    icon: Calculator,
+  },
+];
+
+function getAppIcon(type) {
+  return applications.find((app) => app.type === type)?.icon ?? AppWindow;
+}
+
 export default function Dock({ onAction }) {
+  const windows = useWindowStore((state) => state.windows);
+  const activeWindowId = useWindowStore((state) => state.activeWindowId);
+  const openWindow = useWindowStore((state) => state.openWindow);
+  const focusWindow = useWindowStore((state) => state.focusWindow);
+  const restoreWindow = useWindowStore((state) => state.restoreWindow);
+
+  function handleLaunchApp(app) {
+    const offset = (windows.length % 6) * 28;
+    openWindow({
+      type: app.type,
+      title: app.title,
+      x: 100 + offset,
+      y: 80 + offset,
+    });
+  }
+
+  function handleWindowClick(win) {
+    if (win.isMinimized) {
+      restoreWindow(win.id);
+    } else {
+      focusWindow(win.id);
+    }
+  }
+
   return (
-    <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-50">
+    <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)]">
       <div className="flex items-center gap-2 p-2 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/10 shadow-2xl">
         {dockItems.map((item) => {
           const Icon = item.icon;
@@ -27,7 +79,7 @@ export default function Dock({ onAction }) {
               title={item.label}
               aria-label={item.label}
               onClick={() => onAction?.(item.id)}
-              className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all hover:-translate-y-1
+              className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all hover:-translate-y-1 shrink-0
                 ${
                   item.id === "assistant"
                     ? "bg-zinc-100 text-zinc-900"
@@ -38,6 +90,72 @@ export default function Dock({ onAction }) {
             </button>
           );
         })}
+
+        <div className="w-px h-7 bg-white/10 mx-0.5 shrink-0" />
+
+        {applications.map((app) => {
+          const Icon = app.icon;
+          const isRunning = windows.some((win) => win.type === app.type);
+
+          return (
+            <button
+              key={app.type}
+              title={`Open ${app.title}`}
+              aria-label={`Open ${app.title}`}
+              onClick={() => handleLaunchApp(app)}
+              className="relative w-11 h-11 rounded-xl flex items-center justify-center transition-all hover:-translate-y-1 shrink-0 bg-white/5 text-zinc-300 hover:bg-white/15"
+            >
+              <Icon size={21} />
+              {isRunning && (
+                <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-zinc-200" />
+              )}
+            </button>
+          );
+        })}
+
+        {windows.length > 0 && (
+          <>
+            <div className="w-px h-7 bg-white/10 mx-0.5 shrink-0" />
+
+            {windows.map((win) => {
+              const Icon = getAppIcon(win.type);
+              const isActive = win.id === activeWindowId && !win.isMinimized;
+
+              let stateClasses =
+                "bg-white/10 text-zinc-300 border border-white/10 hover:bg-white/15 hover:text-white";
+              if (win.isMinimized) {
+                stateClasses =
+                  "bg-white/5 text-zinc-400 border border-dashed border-white/15 opacity-60 hover:opacity-95 hover:bg-white/10";
+              } else if (isActive) {
+                stateClasses =
+                  "bg-white/20 text-white border border-white/30 shadow-sm";
+              }
+
+              return (
+                <button
+                  key={win.id}
+                  title={
+                    win.isMinimized ? `Restore ${win.title}` : win.title
+                  }
+                  aria-label={
+                    win.isMinimized
+                      ? `Restore ${win.title}`
+                      : `Focus ${win.title}`
+                  }
+                  aria-pressed={isActive}
+                  onClick={() => handleWindowClick(win)}
+                  className={`relative h-11 px-3 rounded-xl flex items-center gap-2 text-xs font-medium transition-all hover:-translate-y-1 shrink-0 ${stateClasses}`}
+                >
+                  <Icon size={16} className="shrink-0" />
+                  <span className="max-w-24 truncate">{win.title}</span>
+                  {isActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </>
+        )}
       </div>
     </div>
   );
