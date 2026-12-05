@@ -13,6 +13,7 @@ import {
 import getWorkspaceContext, {
   computeWorkspaceStateHash,
 } from "../../workspace/getWorkspaceContext";
+import normalizeIntentResponse from "../../workspace/normalizeIntentResponse";
 import tryLocalIntent from "../../workspace/tryLocalIntent";
 import validateIntentResponse from "../../workspace/validateIntentResponse";
 
@@ -72,7 +73,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
     return scoped;
   }
 
-  async function runIntent(promptText, modeOverride) {
+  async function runIntent(promptText, modeOverride, displayMessage) {
     const trimmed = typeof promptText === "string" ? promptText.trim() : "";
     if (isLoading || !trimmed) return;
 
@@ -93,7 +94,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
 
     appendMessage(originWorkspaceId, {
       role: "user",
-      text: trimmed,
+      text: displayMessage || trimmed,
       mode: selectedMode,
     });
 
@@ -121,7 +122,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
               selectedMode,
             );
 
-      const intentPayload = response?.result;
+      const intentPayload = normalizeIntentResponse(response?.result);
       const validation = validateIntentResponse(
         intentPayload,
         selectedMode === "new_workspace"
@@ -131,8 +132,11 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
       );
 
       if (!validation.valid) {
+        console.error("Intent validation failed:", validation.errors);
         if (useWorkspaceStore.getState().activeWorkspaceId === originWorkspaceId) {
-          setErrors(validation.errors);
+          setErrors([
+            "Unable to apply the generated workspace. Please try rephrasing your request.",
+          ]);
         }
         return;
       }
@@ -255,7 +259,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
       `The user has now populated ${collectedRecordCount} record(s). Propose an analysis-oriented adaptation reusing dataset "${activeCollection.runtimeDatasetId}".`,
     ].join("\n");
 
-    await runIntent(analysisPrompt, "adapt");
+    await runIntent(analysisPrompt, "adapt", "Analyze collected data");
   }
 
   function handleLoadSampleData() {
@@ -476,6 +480,15 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
             <p className="text-xs text-zinc-300">
               {pendingAdaptation.explanation}
             </p>
+            {Array.isArray(pendingAdaptation.operations) &&
+              pendingAdaptation.operations.some(
+                (op) => op.type === "update_component_tree",
+              ) && (
+                <p className="text-[11px] text-amber-300">
+                  Note: This will replace existing component content in the
+                  targeted window(s).
+                </p>
+              )}
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"

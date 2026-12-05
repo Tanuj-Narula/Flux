@@ -194,6 +194,16 @@ export function executeAdaptProposal(
           if (op.x !== undefined) updates.x = Math.round(op.x);
           if (op.y !== undefined) updates.y = Math.round(op.y);
           updateWindow(op.windowId, updates);
+        } else if (op.type === "append_components") {
+          const currentWin = useWindowStore
+            .getState()
+            .windows.find((w) => w.id === op.windowId);
+          const existingChildren = Array.isArray(currentWin?.children)
+            ? currentWin.children
+            : [];
+          updateWindow(op.windowId, {
+            children: [...existingChildren, ...op.children],
+          });
         } else if (op.type === "update_component_tree") {
           const updates = {};
           if (op.componentType !== undefined) updates.type = op.componentType;

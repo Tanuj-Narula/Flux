@@ -2,10 +2,12 @@ export const componentCatalog = `COMPONENTS:
 - text: {content, variant: heading|subheading|body|caption}
 - metric: {label, value?, prefix?, suffix?, dataId?(records), field?(req for sum/avg), aggregation: count|sum|average}
 - table: {columns:[{key,label}], rows?, dataId?(records)}
-- editor/notes: {initialContent?, dataId?(notes)}
-- checklist/tasks: {initialTasks?:string[], dataId?(tasks)}
-- form: {dataId(records,req), submitLabel?, fields:[{key(unique,!="id"),label,type:text|number|date|select,required?,options?,min?,max?}]}
-- chart: {title?, chartType:"bar", dataId?(records), rows?, labelKey, valueKey(finite>=0)}
+- editor: {initialContent?, dataId?(notes)}
+- notes: {initialContent?, dataId?(notes)}
+- checklist: {initialTasks?:string[], dataId?(tasks)} (has built-in task input; do NOT pair with form)
+- tasks: {initialTasks?:string[], dataId?(tasks)}
+- form: {dataId(records ONLY,req), submitLabel?, fields:[{key(unique,!="id"),label,type:text|number|date|select,required?,options?,min?,max?}]}
+- chart: {title?, chartType:"bar", dataId?(records), rows?, labelKey, valueKey(numeric field != "id", finite>=0)}
 - progress: {label?, value?, max?, dataId?(tasks)}
 - kanban: {dataId(records,req), titleKey?, statusKey?, columns:[{id,label}]}
 - stack: {direction:vertical|horizontal, gap:0..32} + children

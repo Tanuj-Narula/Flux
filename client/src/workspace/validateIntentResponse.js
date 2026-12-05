@@ -186,6 +186,7 @@ const VALID_OPERATIONS = new Set([
   "move_window",
   "minimize_window",
   "restore_window",
+  "append_components",
   "update_component_tree",
 ]);
 
@@ -257,6 +258,45 @@ function validateAdaptOperation(op, index, windowMap, existingDatasets) {
       });
       if (err) errors.push(err);
     }
+  } else if (op.type === "append_components") {
+    if (targetWin.type !== "stack" && targetWin.type !== "grid") {
+      errors.push(`${path} can only append components to stack or grid windows.`);
+      return errors;
+    }
+    if (!Array.isArray(op.children) || op.children.length === 0) {
+      errors.push(`${path}.children must be a non-empty array.`);
+      return errors;
+    }
+
+    const existingIds = new Set(
+      (Array.isArray(targetWin.children) ? targetWin.children : [])
+        .map((c) => c?.id)
+        .filter(Boolean),
+    );
+    for (let i = 0; i < op.children.length; i += 1) {
+      if (op.children[i]?.id && existingIds.has(op.children[i].id)) {
+        errors.push(
+          `${path}.children[${i}].id "${op.children[i].id}" collides with an existing child.`,
+        );
+      }
+    }
+
+    const wsValidation = validateWorkspace(
+      {
+        title: "Append",
+        datasets: [],
+        windows: [
+          {
+            title: targetWin.title || "Window",
+            type: targetWin.type,
+            props: targetWin.props ?? {},
+            children: op.children,
+          },
+        ],
+      },
+      { externalDatasets: existingDatasets },
+    );
+    errors.push(...wsValidation.errors);
   } else if (op.type === "update_component_tree") {
     const nextType = op.componentType ?? targetWin.type;
     if (!getComponent(nextType) || !getComponentSchema(nextType)) {

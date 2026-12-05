@@ -10,14 +10,6 @@ import { reconcileRestoredSession } from "../../workspace/recoverSession";
 import WindowManager from "./window/WindowManager";
 
 function areAllStoresHydrated() {
-  if (!hydrated) {
-    return (
-      <div className="h-dvh w-full flex items-center justify-center bg-[#151619] text-sm text-zinc-400">
-        Restoring workspace...
-      </div>
-    );
-  }
-
   return (
     useWorkspaceStore.persist.hasHydrated() &&
     useWindowStore.persist.hasHydrated() &&
@@ -69,6 +61,14 @@ export default function Desktop() {
       setWindowOpen(true);
       setAssistantOpen((prev) => !prev);
     }
+  }
+
+  if (!hydrated) {
+    return (
+      <div className="h-dvh w-full flex items-center justify-center bg-[#151619] text-sm text-zinc-400">
+        Restoring workspace...
+      </div>
+    );
   }
 
   if (!hydrated) {
