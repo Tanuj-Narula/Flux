@@ -2,13 +2,28 @@ import useDataStore from "../stores/useDataStore";
 import useWindowStore from "../stores/useWindowStore";
 import useWorkspaceStore from "../stores/useWorkspaceStore";
 
-function summarizeWindow(win) {
+function summarizeChildTypes(children) {
+  if (!Array.isArray(children)) return [];
+  const types = [];
+  for (const child of children) {
+    if (!child || typeof child !== "object") continue;
+    if (typeof child.type === "string") types.push(child.type);
+    if (Array.isArray(child.children)) {
+      types.push(...summarizeChildTypes(child.children));
+    }
+  }
+  return types;
+}
+
+function summarizeWindow(win, alias) {
   return {
     id: win.id,
+    alias,
     title: win.title,
     type: win.type,
     isMinimized: Boolean(win.isMinimized),
     dataId: win.props?.dataId ?? null,
+    childTypes: summarizeChildTypes(win.children),
   };
 }
 
@@ -125,6 +140,24 @@ export default function getWorkspaceContext(
     interactionStage = "has_data";
   }
 
+  const windowAliases = {};
+  const summarizedWindows = scopedWindows.map((w, idx) => {
+    const alias = `w${idx + 1}`;
+    windowAliases[alias] = w.id;
+    return summarizeWindow(w, alias);
+  });
+
+  const datasetAliases = {};
+  const summarizedDatasets = scopedDatasets
+    .map((d, idx) => {
+      const summary = summarizeDataset(d);
+      if (!summary) return null;
+      const alias = `ds${idx + 1}`;
+      datasetAliases[alias] = d.id;
+      return { ...summary, alias };
+    })
+    .filter(Boolean);
+
   return {
     workspaceId,
     workspaceName: workspace?.name ?? "Workspace",
@@ -132,8 +165,12 @@ export default function getWorkspaceContext(
     density: workspace?.density ?? "comfortable",
     interactionStage,
     activeWindowId: activeWin?.id ?? null,
-    windows: scopedWindows.map(summarizeWindow),
-    datasets: scopedDatasets.map(summarizeDataset).filter(Boolean),
+    activeWindow: activeWin
+      ? { id: activeWin.id, title: activeWin.title, type: activeWin.type }
+      : null,
+    aliases: { windows: windowAliases, datasets: datasetAliases },
+    windows: summarizedWindows,
+    datasets: summarizedDatasets,
     recentConversation: (wsState.conversations[workspaceId] ?? [])
       .slice(-3)
       .map((m) => ({

@@ -101,7 +101,10 @@ export default function normalizeIntentResponse(response) {
 
     if (Array.isArray(next.operations)) {
       next.operations = next.operations.map((op) => {
-        if (!isPlainObject(op) || op.type !== "update_component_tree") {
+        if (
+          !isPlainObject(op) ||
+          (op.type !== "update_component_tree" && op.type !== "append_components")
+        ) {
           return op;
         }
         const nextOp = { ...op };

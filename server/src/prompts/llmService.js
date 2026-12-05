@@ -166,6 +166,9 @@ export async function generateIntentWithLLM(
       workspaceName: context?.workspaceName ?? "Workspace",
       interactionStage: context?.interactionStage ?? "empty",
       activeWindow: context?.activeWindow ?? null,
+      activeWindowId:
+        context?.activeWindowId ?? context?.activeWindow?.id ?? null,
+      aliases: context?.aliases ?? { windows: {}, datasets: {} },
       windows: Array.isArray(context?.windows) ? context.windows : [],
       datasets: Array.isArray(context?.datasets) ? context.datasets : [],
       recentConversation: Array.isArray(context?.recentConversation)

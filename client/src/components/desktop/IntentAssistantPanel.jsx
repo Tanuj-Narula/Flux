@@ -13,6 +13,7 @@ import {
 import getWorkspaceContext, {
   computeWorkspaceStateHash,
 } from "../../workspace/getWorkspaceContext";
+import compileUIPlan from "../../workspace/compileUIPlan";
 import normalizeIntentResponse from "../../workspace/normalizeIntentResponse";
 import tryLocalIntent from "../../workspace/tryLocalIntent";
 import validateIntentResponse from "../../workspace/validateIntentResponse";
@@ -113,16 +114,36 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
         return;
       }
 
+      const contextSnapshot = getWorkspaceContext(originWorkspaceId);
       const response =
         localMatch?.kind === "intent"
           ? { success: true, mode: "local", result: localMatch.result }
           : await routeWorkspaceIntent(
               trimmed,
-              getWorkspaceContext(originWorkspaceId),
+              contextSnapshot,
               selectedMode,
             );
 
-      const intentPayload = normalizeIntentResponse(response?.result);
+      let rawResult = response?.result;
+      if (rawResult && Array.isArray(rawResult.views)) {
+        const compiled = compileUIPlan(rawResult, {
+          datasets: getScopedDatasets(originWorkspaceId),
+          windows: scopedWindows,
+          aliases: contextSnapshot.aliases,
+        });
+        if (!compiled.valid) {
+          console.error("UI plan compilation failed:", compiled.errors);
+          if (useWorkspaceStore.getState().activeWorkspaceId === originWorkspaceId) {
+            setErrors([
+              "Unable to compile the generated workspace plan. Please try rephrasing your request.",
+            ]);
+          }
+          return;
+        }
+        rawResult = compiled.result;
+      }
+
+      const intentPayload = normalizeIntentResponse(rawResult);
       const validation = validateIntentResponse(
         intentPayload,
         selectedMode === "new_workspace"
