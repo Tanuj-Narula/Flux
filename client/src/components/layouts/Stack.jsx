@@ -1,22 +1,7 @@
-const GAP_CLASSES = {
-  0: "gap-0",
-  1: "gap-1",
-  2: "gap-2",
-  3: "gap-3",
-  4: "gap-4",
-  5: "gap-5",
-  6: "gap-6",
-  7: "gap-7",
-  8: "gap-8",
-};
-
-function getSafeGapClass(gap) {
+function getSafeGap(gap) {
   const numeric = typeof gap === "number" ? gap : Number(gap);
-  if (!Number.isFinite(numeric)) {
-    return GAP_CLASSES[4];
-  }
-  const bounded = Math.min(8, Math.max(0, Math.round(numeric)));
-  return GAP_CLASSES[bounded];
+  if (!Number.isFinite(numeric)) return 4;
+  return Math.min(8, Math.max(0, Math.round(numeric)));
 }
 
 export default function Stack({
@@ -25,15 +10,16 @@ export default function Stack({
   children,
 }) {
   const isHorizontal = direction === "horizontal";
-  const gapClass = getSafeGapClass(gap);
+  const safeGap = getSafeGap(gap);
 
   return (
     <div
+      style={{ gap: `calc(${safeGap * 0.25}rem * var(--flux-gap-scale, 1))` }}
       className={`flex min-w-0 ${
         isHorizontal
           ? "flex-row flex-wrap items-stretch *:min-w-0 *:flex-1 *:basis-48"
           : "flex-col *:min-w-0"
-      } ${gapClass}`}
+      }`}
     >
       {children}
     </div>

@@ -8,7 +8,7 @@ export default function WindowTitleBar({
   maximized,
 }) {
   return (
-    <div className="window-titlebar h-10 shrink-0 flex items-center justify-between px-3 bg-[#292b32] border-b border-white/5 cursor-grab select-none">
+    <div className="window-titlebar flux-window-titlebar shrink-0 flex items-center justify-between px-3 bg-[#292b32] border-b border-white/5 cursor-grab select-none">
       <span className="text-xs font-medium text-zinc-300">{title}</span>
 
       <div className="window-controls flex items-center gap-2">

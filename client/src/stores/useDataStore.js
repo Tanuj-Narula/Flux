@@ -1,7 +1,11 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { fluxStorage } from "./storage";
 import useWorkspaceStore, { DEFAULT_WORKSPACE_ID } from "./useWorkspaceStore";
 
-const useDataStore = create((set, get) => ({
+const useDataStore = create(
+  persist(
+    (set, get) => ({
   datasets: {},
 
   createDataset: (
@@ -64,6 +68,18 @@ const useDataStore = create((set, get) => ({
     }
     return dataset;
   },
-}));
+
+  resetAllDatasets: () => set({ datasets: {} }),
+    }),
+    {
+      name: "flux-data-store",
+      version: 1,
+      storage: fluxStorage,
+      partialize: (state) => ({
+        datasets: state.datasets,
+      }),
+    },
+  ),
+);
 
 export default useDataStore;

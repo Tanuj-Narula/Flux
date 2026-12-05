@@ -1,22 +1,19 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
-import {
-  checkBackendHealth,
-  generateWorkspace,
-  routeWorkspaceIntent,
-} from "../../services/api";
+import { ArrowUp, RotateCcw, X, Sparkles } from "lucide-react";
+import { routeWorkspaceIntent } from "../../services/api";
 import useDataStore from "../../stores/useDataStore";
+import useWindowStore from "../../stores/useWindowStore";
 import useWorkspaceStore from "../../stores/useWorkspaceStore";
-import createCompositeDemo from "../../workspace/createCompositeDemo";
 import {
   executeAdaptProposal,
   executeCollectData,
   executeCreateAction,
   undoWorkspaceChange,
 } from "../../workspace/executeIntentAction";
-import executeWorkspace from "../../workspace/executeWorkspace";
 import getWorkspaceContext, {
   computeWorkspaceStateHash,
 } from "../../workspace/getWorkspaceContext";
+import tryLocalIntent from "../../workspace/tryLocalIntent";
 import validateIntentResponse from "../../workspace/validateIntentResponse";
 
 const AI_MODES = [
@@ -26,26 +23,15 @@ const AI_MODES = [
   { id: "ask", label: "Ask" },
 ];
 
-const TEST_PROMPTS = [
-  { label: "Risk Factors", text: "Let us focus on risk factors." },
-  { label: "Monthly Expenses", text: "Analyze my monthly expenses." },
-  { label: "Exam Prep", text: "Help me prepare for examinations." },
-  { label: "New Tracker", text: "Create an expense tracker" },
-  { label: "Query Data", text: "Summarize my current data" },
-];
-
 const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
   { isOpen, onToggleOpen },
   ref,
 ) {
-  const [prompt, setPrompt] = useState("Let us focus on risk factors.");
+  const [prompt, setPrompt] = useState("");
   const [aiMode, setAiMode] = useState("auto");
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState([]);
   const [statusMessage, setStatusMessage] = useState(null);
-  const [jsonPreview, setJsonPreview] = useState(null);
-  const [showJson, setShowJson] = useState(false);
-  const [showDevTools, setShowDevTools] = useState(false);
 
   const activeWorkspaceId = useWorkspaceStore(
     (state) => state.activeWorkspaceId,
@@ -103,6 +89,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
     setIsLoading(true);
     setErrors([]);
     setStatusMessage(null);
+    setPrompt("");
 
     appendMessage(originWorkspaceId, {
       role: "user",
@@ -111,13 +98,28 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
     });
 
     try {
-      const context = getWorkspaceContext(originWorkspaceId);
-      const response = await routeWorkspaceIntent(
-        trimmed,
-        context,
-        selectedMode,
-      );
-      setJsonPreview(response);
+      const scopedWindows = useWindowStore
+        .getState()
+        .windows.filter((w) => w.workspaceId === originWorkspaceId);
+
+      const localMatch =
+        selectedMode === "auto" || selectedMode === "adapt"
+          ? tryLocalIntent(trimmed, scopedWindows)
+          : null;
+
+      if (localMatch?.kind === "undo") {
+        handleUndo();
+        return;
+      }
+
+      const response =
+        localMatch?.kind === "intent"
+          ? { success: true, mode: "local", result: localMatch.result }
+          : await routeWorkspaceIntent(
+              trimmed,
+              getWorkspaceContext(originWorkspaceId),
+              selectedMode,
+            );
 
       const intentPayload = response?.result;
       const validation = validateIntentResponse(
@@ -125,6 +127,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
         selectedMode === "new_workspace"
           ? {}
           : getScopedDatasets(originWorkspaceId),
+        scopedWindows,
       );
 
       if (!validation.valid) {
@@ -147,7 +150,11 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
             intentPayload.workspace?.title ||
             intentPayload.proposal?.title ||
             "New Workspace";
-          targetWsId = createWorkspace(newTitle, { intent: trimmed }, !switchedAway);
+          targetWsId = createWorkspace(
+            newTitle,
+            { intent: trimmed },
+            !switchedAway,
+          );
         }
 
         if (intentPayload.action === "create") {
@@ -161,12 +168,11 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
           appendMessage(targetWsId, {
             role: "assistant",
             action: "create",
-            text: intentPayload.explanation || `Created "${execResult.title}".`,
+            text:
+              intentPayload.explanation || `Created "${execResult.title}".`,
           });
           if (!switchedAway) {
-            setStatusMessage(
-              `Created "${execResult.title}" (${response.mode}) in ${useWorkspaceStore.getState().workspaces[targetWsId]?.name}.`,
-            );
+            setStatusMessage(`Created "${execResult.title}".`);
           }
         }
         return;
@@ -195,9 +201,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
           text: intentPayload.explanation,
         });
         if (!switchedAway) {
-          setStatusMessage(
-            `Data collection ready for "${intentPayload.intent}".`,
-          );
+          setStatusMessage(`Collecting data for "${intentPayload.intent}".`);
         }
       } else if (intentPayload.action === "adapt") {
         const stateHash = computeWorkspaceStateHash(originWorkspaceId);
@@ -215,9 +219,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
         if (!switchedAway) {
           const proposalTitle =
             intentPayload.proposal?.title || "Presentation Update";
-          setStatusMessage(
-            `Proposed adaptation "${proposalTitle}" ready for approval.`,
-          );
+          setStatusMessage(`Proposal "${proposalTitle}" ready for approval.`);
         }
       } else if (intentPayload.action === "query") {
         appendMessage(originWorkspaceId, {
@@ -225,9 +227,6 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
           action: "query",
           text: intentPayload.answer,
         });
-        if (!switchedAway) {
-          setStatusMessage(`Answered query (${response.mode}).`);
-        }
       }
     } catch (error) {
       if (useWorkspaceStore.getState().activeWorkspaceId === originWorkspaceId) {
@@ -241,7 +240,6 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
   useImperativeHandle(ref, () => ({
     submitPrompt(text) {
       if (typeof text === "string" && text.trim()) {
-        setPrompt(text.trim());
         runIntent(text.trim());
       }
     },
@@ -273,9 +271,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
       Array.isArray(prev) ? [...prev, ...stampedSamples] : stampedSamples,
     );
 
-    setStatusMessage(
-      `Loaded ${stampedSamples.length} sample demo record(s) for demonstration.`,
-    );
+    setStatusMessage(`Loaded ${stampedSamples.length} sample demo record(s).`);
   }
 
   function handleApproveAdaptation() {
@@ -313,9 +309,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
       status: "accepted",
     });
 
-    setStatusMessage(
-      `Applied "${execResult.title}" (${execResult.createdWindowIds.length} window(s) opened).`,
-    );
+    setStatusMessage(`Applied "${execResult.title}".`);
   }
 
   function handleDismissAdaptation() {
@@ -323,7 +317,7 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
     const { setPendingProposal, recordAdaptationFeedback } =
       useWorkspaceStore.getState();
     recordAdaptationFeedback(activeWorkspaceId, {
-      title: pendingAdaptation.proposal.title,
+      title: pendingAdaptation.proposal?.title || "Presentation Update",
       status: "rejected",
     });
     setPendingProposal(activeWorkspaceId, null);
@@ -337,90 +331,181 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
       title: "Last change",
       status: "undone",
     });
-    setStatusMessage(
-      "Undid last workspace change while preserving collected records.",
-    );
+    setStatusMessage("Undid last workspace change.");
   }
-
-  async function handleGenerateRaw7C() {
-    if (isLoading || !prompt.trim()) return;
-    setIsLoading(true);
-    setErrors([]);
-    setStatusMessage(null);
-    try {
-      const res = await generateWorkspace(prompt.trim());
-      setJsonPreview(res);
-      const exec = executeWorkspace(res.workspace, {
-        workspaceId: activeWorkspaceId,
-      });
-      if (!exec.success) {
-        setErrors(exec.errors);
-      } else {
-        setStatusMessage(
-          `Executed "${exec.title}" (${res.mode}) in ${activeWorkspace?.name}.`,
-        );
-      }
-    } catch (error) {
-      setErrors([error?.message || "Failed to generate workspace."]);
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function handleHealthCheck() {
-    if (isLoading) return;
-    setErrors([]);
-    try {
-      const health = await checkBackendHealth();
-      setJsonPreview(health);
-      setStatusMessage(`Backend status: ${health.status} (${health.service})`);
-    } catch (error) {
-      setErrors([error?.message || "Health check failed."]);
-    }
-  }
-
-  const latestAssistantMessage =
-    conversation.length > 0
-      ? [...conversation].reverse().find((m) => m.role === "assistant")
-      : null;
 
   if (!isOpen) {
     return (
-      <div className="absolute top-3 left-4 z-40">
+      <div className="h-full shrink-0 border-r border-white/10 bg-[#18191e] flex flex-col items-center py-3 px-1.5">
         <button
+          type="button"
           onClick={() => onToggleOpen(true)}
-          className="rounded-xl bg-zinc-900/90 backdrop-blur-md border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 shadow-lg"
+          title="Open AI Assistant"
+          aria-label="Open AI Assistant"
+          className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-blue-400 transition-colors"
         >
-          AI Assistant ({activeWorkspace?.name})
+          <Sparkles size={16} />
         </button>
       </div>
     );
   }
 
   return (
-    <div className="absolute top-3 left-4 z-40 w-[min(920px,calc(100vw-2rem))] rounded-2xl bg-zinc-900/95 backdrop-blur-xl border border-white/15 p-3 shadow-2xl space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          {AI_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setAiMode(m.id)}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                aiMode === m.id
-                  ? "bg-blue-600 text-white"
-                  : "bg-white/5 text-zinc-300 hover:bg-white/15"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
+    <aside className="w-[340px] shrink-0 h-full border-r border-white/10 bg-[#18191e] flex flex-col">
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles size={15} className="text-blue-400 shrink-0" />
+          <span className="text-xs font-semibold text-white truncate">
+            {activeWorkspace?.name || "AI Assistant"}
+          </span>
         </div>
 
-        <span className="text-[11px] text-zinc-400">
-          Workspace:{" "}
-          <strong className="text-zinc-200">{activeWorkspace?.name}</strong>
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <select
+            aria-label="AI Mode"
+            value={aiMode}
+            onChange={(e) => setAiMode(e.target.value)}
+            className="rounded-lg bg-white/5 border border-white/10 px-2 py-1 text-[11px] text-zinc-200 outline-none"
+          >
+            {AI_MODES.map((m) => (
+              <option
+                key={m.id}
+                value={m.id}
+                className="bg-zinc-900 text-white"
+              >
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          {undoStack.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={isLoading}
+              title="Undo last change"
+              aria-label="Undo last change"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-zinc-300 transition-colors"
+            >
+              <RotateCcw size={13} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onToggleOpen(false)}
+            title="Close sidebar"
+            aria-label="Close sidebar"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+        {conversation.length === 0 && !activeCollection && !pendingAdaptation && (
+          <p className="text-xs text-zinc-500 leading-relaxed">
+            Ask Flux to create a workspace, adapt your layout, collect missing
+            data, or answer questions about your current datasets.
+          </p>
+        )}
+
+        {conversation.map((msg) => (
+          <div
+            key={msg.id}
+            className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
+              msg.role === "user"
+                ? "bg-blue-600/20 border border-blue-500/30 text-zinc-100 ml-6"
+                : "bg-white/5 border border-white/10 text-zinc-300 mr-4"
+            }`}
+          >
+            {msg.text}
+          </div>
+        ))}
+
+        {activeCollection && (
+          <div className="rounded-xl bg-blue-500/10 border border-blue-500/30 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-blue-300 truncate">
+                {activeCollection.intent}
+              </p>
+              <span className="text-[11px] text-blue-200 shrink-0">
+                {collectedRecordCount}{" "}
+                {collectedRecordCount === 1 ? "record" : "records"}
+              </span>
+            </div>
+
+            {activeCollection.partialInfo?.isPartial &&
+              activeCollection.partialInfo?.limitation && (
+                <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
+                  {activeCollection.partialInfo.limitation}
+                </p>
+              )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleAnalyzeCollectedData}
+                disabled={isLoading || collectedRecordCount === 0}
+                className="rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium text-white transition-colors"
+              >
+                {isLoading ? "Analyzing..." : "Analyze Data"}
+              </button>
+
+              {Array.isArray(activeCollection.sampleRecords) &&
+                activeCollection.sampleRecords.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleLoadSampleData}
+                    disabled={isLoading}
+                    className="rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-[11px] text-zinc-200 transition-colors"
+                  >
+                    Sample Data
+                  </button>
+                )}
+            </div>
+          </div>
+        )}
+
+        {pendingAdaptation && (
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 space-y-2">
+            <p className="text-xs font-semibold text-emerald-300">
+              {pendingAdaptation.proposal?.title || "Proposed Adaptation"}
+            </p>
+            <p className="text-xs text-zinc-300">
+              {pendingAdaptation.explanation}
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleApproveAdaptation}
+                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white transition-colors"
+              >
+                Approve &amp; Apply
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissAdaptation}
+                className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs text-zinc-300 transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {statusMessage && (
+          <p className="text-[11px] text-emerald-400">{statusMessage}</p>
+        )}
+
+        {errors.length > 0 && (
+          <ul className="space-y-1 rounded-lg bg-red-500/10 border border-red-500/30 p-2.5 text-xs text-red-300">
+            {errors.map((err, index) => (
+              <li key={index}>{err}</li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <form
@@ -428,227 +513,28 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
           event.preventDefault();
           runIntent(prompt);
         }}
-        className="flex flex-wrap items-center gap-2"
+        className="p-3 border-t border-white/10"
       >
-        <input
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          disabled={isLoading}
-          placeholder="Ask Flux to analyze, adapt, collect data, or create..."
-          className="flex-1 min-w-56 rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-xs text-white outline-none placeholder:text-white/30 focus:border-white/30 disabled:opacity-50"
-        />
-
-        <button
-          type="submit"
-          disabled={isLoading || !prompt.trim()}
-          className="rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium text-white transition-colors"
-        >
-          {isLoading ? "Thinking..." : "Submit Intent"}
-        </button>
-
-        {undoStack.length > 0 && (
-          <button
-            type="button"
-            onClick={handleUndo}
+        <div className="flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 focus-within:border-white/30 px-3 py-2 transition-colors">
+          <input
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
             disabled={isLoading}
-            className="rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-xs text-zinc-200 transition-colors"
-          >
-            Undo ({undoStack.length})
-          </button>
-        )}
+            placeholder="Ask Flux..."
+            className="flex-1 min-w-0 bg-transparent text-xs text-white outline-none placeholder:text-zinc-500 disabled:opacity-50"
+          />
 
-        <button
-          type="button"
-          onClick={() => setShowJson((prev) => !prev)}
-          disabled={!jsonPreview}
-          className="rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 px-2.5 py-1.5 text-xs text-zinc-200 transition-colors"
-        >
-          {showJson ? "Hide JSON" : "JSON"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowDevTools((prev) => !prev)}
-          className="rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-xs text-zinc-200 transition-colors"
-        >
-          {showDevTools ? "Hide Tools" : "Dev Tools"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onToggleOpen(false)}
-          className="rounded-lg px-2 py-1.5 text-xs text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
-        >
-          Hide
-        </button>
-      </form>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        {TEST_PROMPTS.map((item) => (
           <button
-            key={item.label}
-            type="button"
-            disabled={isLoading}
-            onClick={() => setPrompt(item.text)}
-            className="rounded-md bg-white/5 hover:bg-white/15 px-2 py-1 text-[11px] text-zinc-300 transition-colors"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {showDevTools && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
-          <button
-            type="button"
-            onClick={handleGenerateRaw7C}
+            type="submit"
             disabled={isLoading || !prompt.trim()}
-            className="rounded-md bg-white/10 hover:bg-white/20 px-2 py-1 text-[11px] text-zinc-200"
+            aria-label="Submit Intent"
+            className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
-            Generate Workspace (7C)
-          </button>
-          <button
-            type="button"
-            onClick={handleHealthCheck}
-            className="rounded-md bg-white/10 hover:bg-white/20 px-2 py-1 text-[11px] text-zinc-200"
-          >
-            Health
-          </button>
-          <button
-            type="button"
-            onClick={createCompositeDemo}
-            className="rounded-md bg-white/10 hover:bg-white/20 px-2 py-1 text-[11px] text-zinc-200"
-          >
-            Composite Demo
+            <ArrowUp size={14} />
           </button>
         </div>
-      )}
-
-      {activeCollection && (
-        <div className="rounded-xl bg-blue-500/10 border border-blue-500/30 p-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold text-blue-300">
-                Missing Data Collection: {activeCollection.intent}
-              </p>
-              <p className="text-xs text-zinc-300 mt-0.5">
-                {activeCollection.explanation}
-              </p>
-            </div>
-            <span className="text-xs font-medium text-blue-200 shrink-0">
-              {collectedRecordCount}{" "}
-              {collectedRecordCount === 1 ? "record" : "records"} collected
-            </span>
-          </div>
-
-          {activeCollection.partialInfo?.isPartial &&
-            activeCollection.partialInfo?.limitation && (
-              <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
-                {activeCollection.partialInfo.limitation}
-              </p>
-            )}
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleAnalyzeCollectedData}
-              disabled={isLoading || collectedRecordCount === 0}
-              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium text-white transition-colors"
-            >
-              {isLoading ? "Analyzing..." : "Analyze Data"}
-            </button>
-
-            {Array.isArray(activeCollection.sampleRecords) &&
-              activeCollection.sampleRecords.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleLoadSampleData}
-                  disabled={isLoading}
-                  className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs text-zinc-200 transition-colors"
-                >
-                  Load Sample Demo Data (Optional)
-                </button>
-              )}
-
-            <button
-              type="button"
-              onClick={() =>
-                useWorkspaceStore
-                  .getState()
-                  .setPendingProposal(activeWorkspaceId, null)
-              }
-              className="rounded-lg px-2 py-1.5 text-xs text-zinc-400 hover:text-white"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {pendingAdaptation && (
-        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 space-y-2">
-          <div>
-            <p className="text-xs font-semibold text-emerald-300">
-              Proposed Adaptation:{" "}
-              {pendingAdaptation.proposal?.title || "Presentation Update"}
-            </p>
-            <p className="text-xs text-zinc-300 mt-0.5">
-              {pendingAdaptation.explanation}
-            </p>
-            {Array.isArray(pendingAdaptation.proposal?.windows) && (
-              <p className="text-[11px] text-zinc-400 mt-1">
-                Windows:{" "}
-                {pendingAdaptation.proposal.windows
-                  .map((w) => `${w.title} (${w.type})`)
-                  .join(", ")}
-              </p>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleApproveAdaptation}
-              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white transition-colors"
-            >
-              Approve &amp; Apply
-            </button>
-            <button
-              type="button"
-              onClick={handleDismissAdaptation}
-              className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs text-zinc-300 transition-colors"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
-      {latestAssistantMessage?.action === "query" && (
-        <div className="rounded-xl bg-white/5 border border-white/15 p-3 space-y-1">
-          <p className="text-xs font-semibold text-white">Query Answer</p>
-          <p className="text-xs text-zinc-200">{latestAssistantMessage.text}</p>
-        </div>
-      )}
-
-      {statusMessage && (
-        <p className="text-xs text-emerald-400">{statusMessage}</p>
-      )}
-
-      {errors.length > 0 && (
-        <ul className="space-y-1 rounded-lg bg-red-500/10 border border-red-500/30 p-2 text-xs text-red-300 max-h-28 overflow-auto">
-          {errors.map((err, index) => (
-            <li key={index}>{err}</li>
-          ))}
-        </ul>
-      )}
-
-      {showJson && jsonPreview && (
-        <pre className="max-h-52 overflow-auto rounded-lg bg-black/50 border border-white/10 p-2.5 text-[11px] text-zinc-300">
-          {JSON.stringify(jsonPreview, null, 2)}
-        </pre>
-      )}
-    </div>
+      </form>
+    </aside>
   );
 });
 

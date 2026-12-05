@@ -129,37 +129,113 @@ export function executeAdaptProposal(
     DEFAULT_WORKSPACE_ID,
 ) {
   const scopedDatasets = getScopedDatasets(workspaceId);
-  const validation = validateIntentResponse(payload, scopedDatasets);
+  const scopedWindows = useWindowStore
+    .getState()
+    .windows.filter((w) => w.workspaceId === workspaceId);
+
+  const validation = validateIntentResponse(
+    payload,
+    scopedDatasets,
+    scopedWindows,
+  );
 
   if (!validation.valid) {
     return { success: false, errors: validation.errors };
   }
 
   const operations = Array.isArray(payload.operations) ? payload.operations : [];
-  const densityOp = operations.find((op) => op.type === "set_density");
 
-  if (densityOp && !payload.proposal) {
+  if (operations.length > 0) {
     const previousDensity =
       useWorkspaceStore.getState().workspaces[workspaceId]?.density ??
       "comfortable";
+    const winStateBefore = useWindowStore.getState();
+    const previousWindowsSnapshot = winStateBefore.windows;
+    const previousActiveWindowId = winStateBefore.activeWindowId;
+    const previousActiveByWorkspace = winStateBefore.activeWindowByWorkspace;
+    const previousHighestZIndex = winStateBefore.highestZIndex;
 
-    useWorkspaceStore
-      .getState()
-      .updateWorkspaceMeta(workspaceId, { density: densityOp.density });
+    const previousWindowStates = scopedWindows.map((w) => ({
+      id: w.id,
+      type: w.type,
+      title: w.title,
+      x: w.x,
+      y: w.y,
+      width: w.width,
+      height: w.height,
+      isMinimized: w.isMinimized,
+      isMaximized: w.isMaximized,
+      zIndex: w.zIndex,
+      props: w.props,
+      children: w.children,
+    }));
 
-    return {
-      success: true,
-      workspaceId,
-      title: `Density: ${densityOp.density}`,
-      createdDatasetIds: [],
-      createdWindowIds: [],
-      undoSnapshot: {
+    const { focusWindow, minimizeWindow, restoreWindow, updateWindow } =
+      winStateBefore;
+    const { updateWorkspaceMeta } = useWorkspaceStore.getState();
+
+    try {
+      for (const op of operations) {
+        if (op.type === "set_density") {
+          updateWorkspaceMeta(workspaceId, { density: op.density });
+        } else if (op.type === "focus_window") {
+          focusWindow(op.windowId);
+        } else if (op.type === "minimize_window") {
+          minimizeWindow(op.windowId);
+        } else if (op.type === "restore_window") {
+          restoreWindow(op.windowId);
+        } else if (op.type === "resize_window") {
+          const updates = {};
+          if (op.width !== undefined) updates.width = Math.round(op.width);
+          if (op.height !== undefined) updates.height = Math.round(op.height);
+          updateWindow(op.windowId, updates);
+        } else if (op.type === "move_window") {
+          const updates = {};
+          if (op.x !== undefined) updates.x = Math.round(op.x);
+          if (op.y !== undefined) updates.y = Math.round(op.y);
+          updateWindow(op.windowId, updates);
+        } else if (op.type === "update_component_tree") {
+          const updates = {};
+          if (op.componentType !== undefined) updates.type = op.componentType;
+          if (op.props !== undefined) updates.props = op.props;
+          if (op.children !== undefined) updates.children = op.children;
+          updateWindow(op.windowId, updates);
+        }
+      }
+
+      return {
+        success: true,
         workspaceId,
-        previousDensity,
-        createdWindowIds: [],
+        title: "Workspace Adaptation",
         createdDatasetIds: [],
-      },
-    };
+        createdWindowIds: [],
+        undoSnapshot: {
+          workspaceId,
+          previousDensity,
+          previousWindowStates,
+          previousActiveWindowId,
+          previousActiveByWorkspace,
+          previousHighestZIndex,
+          createdWindowIds: [],
+          createdDatasetIds: [],
+        },
+      };
+    } catch (error) {
+      useWorkspaceStore
+        .getState()
+        .updateWorkspaceMeta(workspaceId, { density: previousDensity });
+      useWindowStore.setState({
+        windows: previousWindowsSnapshot,
+        activeWindowId: previousActiveWindowId,
+        activeWindowByWorkspace: previousActiveByWorkspace,
+        highestZIndex: previousHighestZIndex,
+      });
+
+      return {
+        success: false,
+        errors: [error?.message || "Failed to execute adaptation operations."],
+      };
+    }
   }
 
   const { proposal } = payload;
@@ -285,6 +361,27 @@ export function undoWorkspaceChange(snapshot) {
       .updateWorkspaceMeta(snapshot.workspaceId, {
         density: snapshot.previousDensity,
       });
+  }
+
+  if (
+    Array.isArray(snapshot.previousWindowStates) &&
+    snapshot.previousWindowStates.length > 0
+  ) {
+    const stateMap = new Map(
+      snapshot.previousWindowStates.map((w) => [w.id, w]),
+    );
+    const currentWinState = useWindowStore.getState();
+    useWindowStore.setState({
+      windows: currentWinState.windows.map((w) =>
+        stateMap.has(w.id) ? { ...w, ...stateMap.get(w.id) } : w,
+      ),
+      activeWindowId: snapshot.previousActiveWindowId ?? currentWinState.activeWindowId,
+      activeWindowByWorkspace:
+        snapshot.previousActiveByWorkspace ??
+        currentWinState.activeWindowByWorkspace,
+      highestZIndex:
+        snapshot.previousHighestZIndex ?? currentWinState.highestZIndex,
+    });
   }
 
   // Remove only the windows created by that specific action in that workspace, preserving other workspaces & subsequent data edits.

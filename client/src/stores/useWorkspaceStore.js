@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { fluxStorage } from "./storage";
 
 export const DEFAULT_WORKSPACE_ID = "default-workspace";
 
@@ -13,7 +15,9 @@ function createWorkspaceRecord(id, name, metadata = {}) {
   };
 }
 
-const useWorkspaceStore = create((set, get) => ({
+const useWorkspaceStore = create(
+  persist(
+    (set, get) => ({
   workspaces: {
     [DEFAULT_WORKSPACE_ID]: createWorkspaceRecord(
       DEFAULT_WORKSPACE_ID,
@@ -171,6 +175,57 @@ const useWorkspaceStore = create((set, get) => ({
     }));
     return last;
   },
-}));
+
+  resetAllWorkspaces: () =>
+    set({
+      workspaces: {
+        [DEFAULT_WORKSPACE_ID]: createWorkspaceRecord(
+          DEFAULT_WORKSPACE_ID,
+          "Personal workspace",
+        ),
+      },
+      workspaceOrder: [DEFAULT_WORKSPACE_ID],
+      activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+      conversations: { [DEFAULT_WORKSPACE_ID]: [] },
+      pendingProposals: { [DEFAULT_WORKSPACE_ID]: null },
+      adaptationHistory: { [DEFAULT_WORKSPACE_ID]: [] },
+      undoStacks: { [DEFAULT_WORKSPACE_ID]: [] },
+    }),
+    }),
+    {
+      name: "flux-workspace-store",
+      version: 1,
+      storage: fluxStorage,
+      partialize: (state) => {
+        const persistedCollections = {};
+        for (const [wsId, proposal] of Object.entries(
+          state.pendingProposals || {},
+        )) {
+          if (proposal?.type === "collect_data" && proposal.runtimeDatasetId) {
+            persistedCollections[wsId] = {
+              type: "collect_data",
+              intent: proposal.intent,
+              explanation: proposal.explanation,
+              followUpIntent: proposal.followUpIntent,
+              originalPrompt: proposal.originalPrompt,
+              runtimeDatasetId: proposal.runtimeDatasetId,
+              sampleRecords: proposal.sampleRecords ?? [],
+              partialInfo: proposal.partialInfo ?? null,
+            };
+          }
+        }
+
+        return {
+          workspaces: state.workspaces,
+          workspaceOrder: state.workspaceOrder,
+          activeWorkspaceId: state.activeWorkspaceId,
+          conversations: state.conversations,
+          adaptationHistory: state.adaptationHistory,
+          pendingProposals: persistedCollections,
+        };
+      },
+    },
+  ),
+);
 
 export default useWorkspaceStore;

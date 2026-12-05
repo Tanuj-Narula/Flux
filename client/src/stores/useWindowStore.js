@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { fluxStorage } from "./storage";
 import useWorkspaceStore, { DEFAULT_WORKSPACE_ID } from "./useWorkspaceStore";
 
 const getTopWindowId = (windows, workspaceId) => {
@@ -16,7 +18,9 @@ const getTopWindowId = (windows, workspaceId) => {
   );
 };
 
-const useWindowStore = create((set, get) => ({
+const useWindowStore = create(
+  persist(
+    (set, get) => ({
   windows: [],
   activeWindowId: null,
   activeWindowByWorkspace: {},
@@ -166,6 +170,27 @@ const useWindowStore = create((set, get) => ({
         window.id === id ? { ...window, ...updates } : window,
       ),
     })),
-}));
+
+  resetAllWindows: () =>
+    set({
+      windows: [],
+      activeWindowId: null,
+      activeWindowByWorkspace: {},
+      highestZIndex: 0,
+    }),
+    }),
+    {
+      name: "flux-window-store",
+      version: 1,
+      storage: fluxStorage,
+      partialize: (state) => ({
+        windows: state.windows,
+        activeWindowId: state.activeWindowId,
+        activeWindowByWorkspace: state.activeWindowByWorkspace,
+        highestZIndex: state.highestZIndex,
+      }),
+    },
+  ),
+);
 
 export default useWindowStore;

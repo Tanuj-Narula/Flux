@@ -4,8 +4,11 @@ import {
   isUnsafeKey,
   scanObjectSafety,
   validateComponentProps,
+  validateFiniteNumber,
   validateSafeString,
 } from "../registry/componentSchemas";
+import { getComponent } from "../registry/componentRegistry";
+import { getComponentSchema } from "../registry/componentSchemas";
 import validateWorkspace from "./validateWorkspace";
 
 const VALID_ACTIONS = new Set(["create", "adapt", "query", "collect_data"]);
@@ -176,8 +179,117 @@ export function validateCollectDataResponse(payload, existingDatasets = {}) {
 }
 
 const VALID_DENSITIES = new Set(["comfortable", "compact", "focused"]);
+const VALID_OPERATIONS = new Set([
+  "set_density",
+  "focus_window",
+  "resize_window",
+  "move_window",
+  "minimize_window",
+  "restore_window",
+  "update_component_tree",
+]);
 
-export function validateAdaptResponse(payload, existingDatasets = {}) {
+function validateAdaptOperation(op, index, windowMap, existingDatasets) {
+  const path = `adapt.operations[${index}]`;
+  if (!isPlainObject(op) || typeof op.type !== "string") {
+    return [`${path} must be an object with a string type.`];
+  }
+  if (!VALID_OPERATIONS.has(op.type)) {
+    return [`${path}.type "${op.type}" is not a supported operation.`];
+  }
+
+  if (op.type === "set_density") {
+    if (!VALID_DENSITIES.has(op.density)) {
+      return [
+        `${path}.density must be one of: comfortable, compact, focused.`,
+      ];
+    }
+    return [];
+  }
+
+  const winIdErr = validateSafeString(op.windowId, `${path}.windowId`, {
+    maxLength: 100,
+  });
+  if (winIdErr) return [winIdErr];
+
+  const targetWin = windowMap.get(op.windowId);
+  if (!targetWin) {
+    return [
+      `${path}.windowId "${op.windowId}" does not exist in the target workspace.`,
+    ];
+  }
+
+  const errors = [];
+
+  if (op.type === "resize_window") {
+    if (op.width === undefined && op.height === undefined) {
+      errors.push(`${path} requires at least width or height.`);
+    }
+    if (op.width !== undefined) {
+      const err = validateFiniteNumber(op.width, `${path}.width`, {
+        min: 280,
+        max: 1600,
+      });
+      if (err) errors.push(err);
+    }
+    if (op.height !== undefined) {
+      const err = validateFiniteNumber(op.height, `${path}.height`, {
+        min: 180,
+        max: 1200,
+      });
+      if (err) errors.push(err);
+    }
+  } else if (op.type === "move_window") {
+    if (op.x === undefined && op.y === undefined) {
+      errors.push(`${path} requires at least x or y.`);
+    }
+    if (op.x !== undefined) {
+      const err = validateFiniteNumber(op.x, `${path}.x`, {
+        min: 0,
+        max: 2000,
+      });
+      if (err) errors.push(err);
+    }
+    if (op.y !== undefined) {
+      const err = validateFiniteNumber(op.y, `${path}.y`, {
+        min: 0,
+        max: 2000,
+      });
+      if (err) errors.push(err);
+    }
+  } else if (op.type === "update_component_tree") {
+    const nextType = op.componentType ?? targetWin.type;
+    if (!getComponent(nextType) || !getComponentSchema(nextType)) {
+      errors.push(`${path}.componentType "${String(nextType)}" is not registered.`);
+      return errors;
+    }
+
+    const wsValidation = validateWorkspace(
+      {
+        title: "Tree Update",
+        datasets: [],
+        windows: [
+          {
+            title: targetWin.title || "Window",
+            type: nextType,
+            props: op.props ?? targetWin.props ?? {},
+            ...(op.children !== undefined ? { children: op.children } : {}),
+          },
+        ],
+      },
+      { externalDatasets: existingDatasets },
+    );
+    errors.push(...wsValidation.errors);
+  }
+
+  return errors;
+}
+
+export function validateAdaptResponse(
+  payload,
+  existingDatasets = {},
+  existingWindows = [],
+) {
   const errors = [];
   if (!isPlainObject(payload)) {
     return { valid: false, errors: ["adapt payload must be an object."] };
@@ -200,23 +312,37 @@ export function validateAdaptResponse(payload, existingDatasets = {}) {
     };
   }
 
+  if (hasOperations && hasProposal) {
+    return {
+      valid: false,
+      errors: [
+        ...errors,
+        "adapt cannot contain both operations and proposal.",
+      ],
+    };
+  }
+
   if (hasOperations) {
     if (!Array.isArray(payload.operations) || payload.operations.length === 0) {
       errors.push("adapt.operations must be a non-empty array.");
+    } else if (payload.operations.length > 15) {
+      errors.push("adapt.operations exceeds maximum of 15 operations.");
     } else {
+      const windowMap = new Map(
+        (Array.isArray(existingWindows) ? existingWindows : []).map((w) => [
+          w.id,
+          w,
+        ]),
+      );
       for (let i = 0; i < payload.operations.length; i += 1) {
-        const op = payload.operations[i];
-        if (!isPlainObject(op) || op.type !== "set_density") {
-          errors.push(
-            `adapt.operations[${i}].type must be "set_density".`,
-          );
-          continue;
-        }
-        if (!VALID_DENSITIES.has(op.density)) {
-          errors.push(
-            `adapt.operations[${i}].density must be one of: comfortable, compact, focused.`,
-          );
-        }
+        errors.push(
+          ...validateAdaptOperation(
+            payload.operations[i],
+            i,
+            windowMap,
+            existingDatasets,
+          ),
+        );
       }
     }
   }
@@ -253,7 +379,11 @@ export function validateAdaptResponse(payload, existingDatasets = {}) {
   return { valid: errors.length === 0, errors };
 }
 
-export default function validateIntentResponse(response, existingDatasets = {}) {
+export default function validateIntentResponse(
+  response,
+  existingDatasets = {},
+  existingWindows = [],
+) {
   if (!isPlainObject(response) || !VALID_ACTIONS.has(response.action)) {
     return {
       valid: false,
@@ -281,7 +411,7 @@ export default function validateIntentResponse(response, existingDatasets = {}) 
   }
 
   if (response.action === "adapt") {
-    return validateAdaptResponse(response, existingDatasets);
+    return validateAdaptResponse(response, existingDatasets, existingWindows);
   }
 
   if (response.action === "query") {

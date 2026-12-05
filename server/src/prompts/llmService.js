@@ -1,6 +1,6 @@
 
 import { workspacePrompt } from "../prompts/workspacePrompt.js";
-import { intentPrompt } from "../prompts/intentPrompt.js";
+import { askPrompt, intentPrompt } from "../prompts/intentPrompt.js";
 
 function createError(message, status = 502) {
   const error = new Error(message);
@@ -10,15 +10,17 @@ function createError(message, status = 502) {
 
 const VALID_ACTIONS = new Set(["create", "adapt", "query", "collect_data"]);
 
-async function callGroqJSON(systemPrompt, userContent) {
+async function callGroqJSON(systemPrompt, userContent, options = {}) {
   const apiKey = process.env.GROQ_API_KEY;
   const model = process.env.LLM_MODEL || "openai/gpt-oss-120b";
+  const label = options.label || "llm";
 
   if (!apiKey) {
     throw createError("LLM API key is not configured", 503);
   }
 
   let response;
+  const startedAt = Date.now();
 
   try {
     response = await fetch(
@@ -37,6 +39,7 @@ async function callGroqJSON(systemPrompt, userContent) {
           ],
           temperature: 0.2,
           max_completion_tokens: 3000,
+          reasoning_effort: "low",
           response_format: { type: "json_object" },
         }),
         signal: AbortSignal.timeout(45000),
@@ -44,6 +47,20 @@ async function callGroqJSON(systemPrompt, userContent) {
     );
 
     const result = await response.json().catch(() => null);
+    const latencyMs = Date.now() - startedAt;
+
+    if (result?.usage) {
+      const {
+        prompt_tokens = 0,
+        completion_tokens = 0,
+        total_tokens = 0,
+        completion_tokens_details,
+      } = result.usage;
+      const reasoning_tokens = completion_tokens_details?.reasoning_tokens ?? 0;
+      console.log(
+        `[LLM:${label}] model=${model} prompt_tokens=${prompt_tokens} completion_tokens=${completion_tokens} reasoning_tokens=${reasoning_tokens} total_tokens=${total_tokens} latencyMs=${latencyMs}`,
+      );
+    }
 
     if (!response.ok) {
       if (response.status === 429) {
@@ -160,7 +177,10 @@ export async function generateIntentWithLLM(
     },
   });
 
-  const intentResponse = await callGroqJSON(intentPrompt, userMessage);
+  const systemPrompt = requestedMode === "ask" ? askPrompt : intentPrompt;
+  const intentResponse = await callGroqJSON(systemPrompt, userMessage, {
+    label: `intent:${requestedMode}`,
+  });
 
   if (
     !intentResponse ||

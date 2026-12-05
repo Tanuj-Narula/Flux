@@ -8,11 +8,32 @@ function summarizeWindow(win) {
     title: win.title,
     type: win.type,
     isMinimized: Boolean(win.isMinimized),
-    isMaximized: Boolean(win.isMaximized),
     dataId: win.props?.dataId ?? null,
-    props: win.props ?? {},
-    children: Array.isArray(win.children) ? win.children : undefined,
   };
+}
+
+function computeNumericStats(items, fields) {
+  const stats = {};
+  for (const field of fields) {
+    if (field === "id") continue;
+    let sum = 0;
+    let count = 0;
+    for (const item of items) {
+      const val = item?.[field];
+      if (typeof val === "number" && Number.isFinite(val)) {
+        sum += val;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      stats[field] = {
+        count,
+        sum: Number(sum.toFixed(2)),
+        avg: Number((sum / count).toFixed(2)),
+      };
+    }
+  }
+  return stats;
 }
 
 function summarizeDataset(dataset) {
@@ -40,13 +61,15 @@ function summarizeDataset(dataset) {
     }
   }
 
+  const fields = [...fieldSet];
   return {
     id: dataset.id,
     type: dataset.type,
     recordCount: items.length,
     isEmpty: items.length === 0,
-    fields: [...fieldSet],
-    sampleRecords: items.slice(0, 5),
+    fields,
+    stats: items.length > 0 ? computeNumericStats(items, fields) : {},
+    sampleRecords: items.slice(0, 2),
   };
 }
 
@@ -106,15 +129,20 @@ export default function getWorkspaceContext(
     workspaceId,
     workspaceName: workspace?.name ?? "Workspace",
     intent: workspace?.intent ?? "",
-    navigation: workspace?.navigation ?? "desktop",
     density: workspace?.density ?? "comfortable",
     interactionStage,
-    activeWindow: activeWin
-      ? { id: activeWin.id, title: activeWin.title, type: activeWin.type }
-      : null,
+    activeWindowId: activeWin?.id ?? null,
     windows: scopedWindows.map(summarizeWindow),
     datasets: scopedDatasets.map(summarizeDataset).filter(Boolean),
-    recentConversation: (wsState.conversations[workspaceId] ?? []).slice(-6),
-    recentAdaptations: (wsState.adaptationHistory[workspaceId] ?? []).slice(-5),
+    recentConversation: (wsState.conversations[workspaceId] ?? [])
+      .slice(-3)
+      .map((m) => ({
+        role: m.role,
+        action: m.action,
+        text: typeof m.text === "string" ? m.text.slice(0, 160) : "",
+      })),
+    recentAdaptations: (wsState.adaptationHistory[workspaceId] ?? [])
+      .slice(-3)
+      .map((a) => ({ title: a.title, status: a.status })),
   };
 }

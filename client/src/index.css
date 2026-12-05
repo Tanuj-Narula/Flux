@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+:root {
+  --flux-gap-scale: 1;
+  --flux-pad: 1rem;
+  --flux-title-h: 2.5rem;
+  --flux-cell-py: 0.5rem;
+  --flux-cell-px: 0.75rem;
+  --flux-input-py: 0.5rem;
+  --flux-input-px: 0.75rem;
+  --flux-text-sm: 0.875rem;
+}
+
+[data-density="compact"] {
+  --flux-gap-scale: 0.55;
+  --flux-pad: 0.625rem;
+  --flux-title-h: 2rem;
+  --flux-cell-py: 0.3rem;
+  --flux-cell-px: 0.5rem;
+  --flux-input-py: 0.35rem;
+  --flux-input-px: 0.55rem;
+  --flux-text-sm: 0.75rem;
+}
+
+[data-density="focused"] {
+  --flux-gap-scale: 1.25;
+  --flux-pad: 1.25rem;
+  --flux-title-h: 2.75rem;
+  --flux-cell-py: 0.625rem;
+  --flux-cell-px: 0.875rem;
+  --flux-input-py: 0.6rem;
+  --flux-input-px: 0.875rem;
+  --flux-text-sm: 0.875rem;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -20,41 +53,54 @@ button {
   width: 100%;
 }
 
-/* Density presentation modes */
-[data-density="compact"] .window-titlebar {
-  height: 2rem;
-  padding-left: 0.625rem;
-  padding-right: 0.625rem;
+.flux-window-titlebar {
+  height: var(--flux-title-h);
 }
 
-[data-density="compact"] .react-draggable > div > .flex-1 {
-  padding: 0.625rem;
+.flux-window-body {
+  padding: var(--flux-pad);
 }
 
-[data-density="compact"] .react-draggable .gap-4 {
-  gap: 0.5rem;
+.flux-window-body table th,
+.flux-window-body table td {
+  padding: var(--flux-cell-py) var(--flux-cell-px);
+  font-size: var(--flux-text-sm);
 }
 
-[data-density="compact"] .react-draggable .gap-3 {
-  gap: 0.375rem;
+.flux-window-body form input,
+.flux-window-body form select {
+  padding: var(--flux-input-py) var(--flux-input-px);
+  font-size: var(--flux-text-sm);
 }
 
-[data-density="compact"] .react-draggable table th,
-[data-density="compact"] .react-draggable table td {
-  padding: 0.3rem 0.5rem;
-  font-size: 0.75rem;
+/* Dark theme scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
-[data-density="compact"] .react-draggable form input,
-[data-density="compact"] .react-draggable form select {
-  padding: 0.35rem 0.55rem;
-  font-size: 0.75rem;
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-[data-density="focused"] .react-draggable > div > .flex-1 {
-  padding: 1.25rem;
+*::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-[data-density="focused"] .react-draggable .gap-4 {
-  gap: 1.25rem;
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
