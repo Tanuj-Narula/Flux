@@ -467,6 +467,8 @@ const componentSchemas = {
       "dataId",
       "field",
       "aggregation",
+      "filterField",
+      "filterValue",
     ],
     requiredProps: [],
     validateProps: (props, path) => {
@@ -541,7 +543,7 @@ const componentSchemas = {
   table: {
     canHaveChildren: false,
     acceptedDatasetTypes: ["records"],
-    allowedProps: ["columns", "rows", "dataId"],
+    allowedProps: ["columns", "rows", "dataId", "sortBy", "sortOrder"],
     requiredProps: ["columns"],
     validateProps: (props, path) => {
       const errors = [];
@@ -615,6 +617,7 @@ const componentSchemas = {
       "labelKey",
       "valueKey",
       "title",
+      "groupBy",
     ],
     requiredProps: [],
     validateProps: (props, path) => {

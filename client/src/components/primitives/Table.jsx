@@ -1,6 +1,12 @@
 import useDataStore from "../../stores/useDataStore";
 
-export default function Table({ columns = [], rows = [], dataId }) {
+export default function Table({
+  columns = [],
+  rows = [],
+  dataId,
+  sortBy,
+  sortOrder = "asc",
+}) {
   const isBound = dataId != null && dataId !== "";
 
   const dataset = useDataStore((state) =>
@@ -29,11 +35,23 @@ export default function Table({ columns = [], rows = [], dataId }) {
     );
   }
 
-  const activeRows = isBound
+  const rawRows = isBound
     ? dataset.data
     : Array.isArray(rows)
       ? rows
       : [];
+
+  const activeRows = sortBy
+    ? [...rawRows].sort((a, b) => {
+        const av = a?.[sortBy] ?? "";
+        const bv = b?.[sortBy] ?? "";
+        const cmp =
+          typeof av === "number" && typeof bv === "number"
+            ? av - bv
+            : String(av).localeCompare(String(bv));
+        return sortOrder === "desc" ? -cmp : cmp;
+      })
+    : rawRows;
 
   return (
     <div className="flex flex-col h-full gap-3">

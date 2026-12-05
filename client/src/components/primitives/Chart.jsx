@@ -20,6 +20,7 @@ export default function Chart({
   labelKey = "label",
   valueKey = "value",
   title = "",
+  groupBy = false,
 }) {
   const isBound = dataId != null && dataId !== "";
 
@@ -48,11 +49,31 @@ export default function Chart({
     );
   }
 
-  const sourceRows = isBound
+  const rawSourceRows = isBound
     ? dataset.data
     : Array.isArray(rows)
       ? rows
       : [];
+
+  let sourceRows = rawSourceRows;
+  if (groupBy) {
+    const grouped = new Map();
+    for (const row of rawSourceRows) {
+      if (!row || typeof row !== "object") continue;
+      const key =
+        row[labelKey] != null && String(row[labelKey]).trim() !== ""
+          ? String(row[labelKey])
+          : "Other";
+      const val = parseFiniteNumber(row[valueKey]);
+      const add = val !== null && val >= 0 ? val : 1;
+      grouped.set(key, (grouped.get(key) ?? 0) + add);
+    }
+    sourceRows = [...grouped.entries()].map(([lbl, val], idx) => ({
+      id: `grp-${idx}`,
+      [labelKey]: lbl,
+      [valueKey]: val,
+    }));
+  }
 
   const items = sourceRows.map((row, index) => {
     const hasObjectRow = row != null && typeof row === "object";

@@ -1,4 +1,4 @@
-import { isPlainObject } from "../registry/componentSchemas";
+import { getComponentSchema, isPlainObject } from "../registry/componentSchemas";
 
 const SUPPORTED_VIEW_KINDS = new Set([
   "heading",
@@ -21,11 +21,49 @@ function resolveRef(ref, aliasMap, validIds) {
   return ref;
 }
 
-function compileSingleView(view, index, dataId, dataset) {
+export function formatHumanLabel(key) {
+  if (typeof key !== "string" || key.trim() === "") return "Value";
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function getDatasetInspection(dataset) {
+  if (!dataset || !Array.isArray(dataset.data)) {
+    return { fields: new Set(), numericFields: new Set() };
+  }
+  const fields = new Set();
+  const numericFields = new Set();
+  for (const item of dataset.data) {
+    if (!item || typeof item !== "object") continue;
+    for (const [k, v] of Object.entries(item)) {
+      if (k === "id") continue;
+      fields.add(k);
+      if (typeof v === "number" && Number.isFinite(v)) {
+        numericFields.add(k);
+      }
+    }
+  }
+  return { fields, numericFields };
+}
+
+function isDatasetCompatible(kind, dataset) {
+  if (!dataset) return false;
+  const schema = getComponentSchema(kind === "heading" ? "text" : kind);
+  return Boolean(schema && schema.acceptedDatasetTypes.includes(dataset.type));
+}
+
+function compileSingleView(view, index, rawDataId, dataset) {
   const id =
     typeof view.id === "string" && view.id.trim()
       ? view.id.trim()
       : `plan-view-${index}`;
+
+  const dataId = isDatasetCompatible(view.kind, dataset) ? rawDataId : null;
+  const { fields, numericFields } = getDatasetInspection(dataset);
 
   switch (view.kind) {
     case "heading":
@@ -46,7 +84,15 @@ function compileSingleView(view, index, dataId, dataset) {
           content: String(view.content ?? ""),
         },
       };
-    case "metric":
+    case "metric": {
+      const requestedAgg = view.aggregation || "count";
+      const hasValidNumericField =
+        view.field && (numericFields.size === 0 || numericFields.has(view.field));
+      const aggregation =
+        (requestedAgg === "sum" || requestedAgg === "average") &&
+        !hasValidNumericField
+          ? "count"
+          : requestedAgg;
       return {
         id,
         type: "metric",
@@ -57,14 +103,27 @@ function compileSingleView(view, index, dataId, dataset) {
           ...(dataId
             ? {
                 dataId,
-                aggregation: view.aggregation || "count",
-                ...(view.field ? { field: view.field } : {}),
+                aggregation,
+                ...(aggregation !== "count" && view.field
+                  ? { field: view.field }
+                  : {}),
               }
             : { value: typeof view.value === "number" ? view.value : 0 }),
         },
       };
+    }
     case "chart": {
       const valueKey = view.valueKey || "value";
+      if (dataId && numericFields.size > 0 && !numericFields.has(valueKey)) {
+        return null;
+      }
+      if (dataId && numericFields.size === 0 && !Array.isArray(view.rows)) {
+        return null;
+      }
+      const labelKey =
+        view.labelKey && (fields.size === 0 || fields.has(view.labelKey))
+          ? view.labelKey
+          : [...fields].find((f) => !numericFields.has(f)) || "label";
       return {
         id,
         type: "chart",
@@ -72,7 +131,7 @@ function compileSingleView(view, index, dataId, dataset) {
           title: String(view.title || "Chart"),
           chartType: "bar",
           ...(dataId ? { dataId } : {}),
-          labelKey: view.labelKey || "label",
+          labelKey,
           valueKey,
           ...(Array.isArray(view.rows) ? { rows: view.rows } : {}),
         },
@@ -84,7 +143,7 @@ function compileSingleView(view, index, dataId, dataset) {
         columns = Object.keys(dataset.data[0])
           .filter((k) => k !== "id")
           .slice(0, 5)
-          .map((k) => ({ key: k, label: k }));
+          .map((k) => ({ key: k, label: formatHumanLabel(k) }));
       }
       return {
         id,
@@ -92,6 +151,7 @@ function compileSingleView(view, index, dataId, dataset) {
         props: {
           ...(dataId ? { dataId } : {}),
           columns: columns && columns.length > 0 ? columns : [{ key: "name", label: "Name" }],
+          ...(view.sortBy ? { sortBy: view.sortBy, sortOrder: view.sortOrder || "asc" } : {}),
           ...(Array.isArray(view.rows) ? { rows: view.rows } : {}),
         },
       };
@@ -336,4 +396,63 @@ export default function compileUIPlan(
       },
     },
   };
+}
+
+export function buildGenericAnalysisFallback(dataset, title = "Data Overview") {
+  if (!dataset || !Array.isArray(dataset.data)) {
+    return null;
+  }
+
+  const { fields, numericFields } = getDatasetInspection(dataset);
+  const views = [
+    {
+      kind: "metric",
+      label: "Total Records",
+      aggregation: "count",
+    },
+  ];
+
+  const firstNumeric = [...numericFields][0];
+  const labelField = [...fields].find((f) => !numericFields.has(f));
+  const dateField = [...fields].find((f) => /date|time/i.test(f));
+
+  if (firstNumeric) {
+    views.push({
+      kind: "metric",
+      label: `Total ${formatHumanLabel(firstNumeric)}`,
+      field: firstNumeric,
+      aggregation: "sum",
+    });
+    if (labelField) {
+      views.push({
+        kind: "chart",
+        title: `${formatHumanLabel(firstNumeric)} by ${formatHumanLabel(labelField)}`,
+        labelKey: labelField,
+        valueKey: firstNumeric,
+      });
+    }
+  }
+
+  const tableCols = [...fields]
+    .slice(0, 5)
+    .map((k) => ({ key: k, label: formatHumanLabel(k) }));
+  if (tableCols.length > 0) {
+    views.push({
+      kind: "table",
+      columns: tableCols,
+      ...(dateField ? { sortBy: dateField, sortOrder: "asc" } : {}),
+    });
+  }
+
+  return compileUIPlan(
+    {
+      action: "adapt",
+      strategy: "companion",
+      title,
+      explanation: `Generated a summary dashboard for ${dataset.data.length} record(s).`,
+      datasetRef: dataset.id,
+      views,
+    },
+    { datasets: { [dataset.id]: dataset }, windows: [], aliases: {} },
+  );
 }

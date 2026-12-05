@@ -13,7 +13,9 @@ import {
 import getWorkspaceContext, {
   computeWorkspaceStateHash,
 } from "../../workspace/getWorkspaceContext";
-import compileUIPlan from "../../workspace/compileUIPlan";
+import compileUIPlan, {
+  buildGenericAnalysisFallback,
+} from "../../workspace/compileUIPlan";
 import normalizeIntentResponse from "../../workspace/normalizeIntentResponse";
 import tryLocalIntent from "../../workspace/tryLocalIntent";
 import validateIntentResponse from "../../workspace/validateIntentResponse";
@@ -124,6 +126,11 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
               selectedMode,
             );
 
+      if (import.meta.env.DEV) {
+        console.log("[Intent] rawResponse:", response?.result);
+      }
+
+      let generationSource = "llm";
       let rawResult = response?.result;
       if (rawResult && Array.isArray(rawResult.views)) {
         const compiled = compileUIPlan(rawResult, {
@@ -131,26 +138,46 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
           windows: scopedWindows,
           aliases: contextSnapshot.aliases,
         });
-        if (!compiled.valid) {
-          console.error("UI plan compilation failed:", compiled.errors);
-          if (useWorkspaceStore.getState().activeWorkspaceId === originWorkspaceId) {
-            setErrors([
-              "Unable to compile the generated workspace plan. Please try rephrasing your request.",
-            ]);
-          }
-          return;
+        if (import.meta.env.DEV) {
+          console.log("[Intent] compiledResponse:", compiled);
         }
-        rawResult = compiled.result;
+        if (compiled.valid) {
+          rawResult = compiled.result;
+          generationSource = "semantic_compiler";
+        }
       }
 
-      const intentPayload = normalizeIntentResponse(rawResult);
-      const validation = validateIntentResponse(
+      let intentPayload = normalizeIntentResponse(rawResult);
+      let validation = validateIntentResponse(
         intentPayload,
         selectedMode === "new_workspace"
           ? {}
           : getScopedDatasets(originWorkspaceId),
         scopedWindows,
       );
+
+      if (!validation.valid && activeCollection?.runtimeDatasetId) {
+        const ds = useDataStore
+          .getState()
+          .getDataset(activeCollection.runtimeDatasetId, originWorkspaceId);
+        const fallback = buildGenericAnalysisFallback(
+          ds,
+          activeCollection.intent || "Data Analysis",
+        );
+        if (fallback?.valid) {
+          intentPayload = normalizeIntentResponse(fallback.result);
+          validation = validateIntentResponse(
+            intentPayload,
+            getScopedDatasets(originWorkspaceId),
+            scopedWindows,
+          );
+          generationSource = "deterministic_fallback";
+        }
+      }
+
+      if (import.meta.env.DEV) {
+        console.log(`[Intent] source=${generationSource}`);
+      }
 
       if (!validation.valid) {
         console.error("Intent validation failed:", validation.errors);

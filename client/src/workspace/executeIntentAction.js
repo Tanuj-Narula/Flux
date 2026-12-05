@@ -282,20 +282,25 @@ export function executeAdaptProposal(
       createdDatasetIds.push(createdId);
     }
 
-    const baseCount = previousWindows.filter(
-      (w) => w.workspaceId === workspaceId,
-    ).length;
+    const wsWindows = previousWindows.filter(
+      (w) => w.workspaceId === workspaceId && !w.isMinimized,
+    );
+    const baseCount = wsWindows.length;
     for (let i = 0; i < remapped.windows.length; i += 1) {
       const win = remapped.windows[i];
-      const offset = ((baseCount + i) % 5) * 28;
+      const wWidth = typeof win.width === "number" ? win.width : 540;
+      const wHeight = typeof win.height === "number" ? win.height : 460;
+      const lastWin = wsWindows[wsWindows.length - 1];
+      const defaultX = lastWin ? Math.min(520, lastWin.x + lastWin.width + 24) : 40 + ((baseCount + i) % 4) * 28;
+      const defaultY = lastWin && defaultX > 480 ? Math.min(240, lastWin.y + 40) : 40 + ((baseCount + i) % 4) * 28;
       const config = {
         workspaceId,
         type: win.type,
         title: win.title,
-        x: typeof win.x === "number" ? win.x : 80 + offset,
-        y: typeof win.y === "number" ? win.y : 160 + offset,
-        width: typeof win.width === "number" ? win.width : 540,
-        height: typeof win.height === "number" ? win.height : 460,
+        x: typeof win.x === "number" ? win.x : defaultX,
+        y: typeof win.y === "number" ? win.y : defaultY,
+        width: wWidth,
+        height: wHeight,
         props: win.props ?? {},
       };
       if (

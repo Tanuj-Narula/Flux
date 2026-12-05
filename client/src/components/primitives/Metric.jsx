@@ -55,6 +55,8 @@ export default function Metric({
   dataId,
   field,
   aggregation = "count",
+  filterField,
+  filterValue,
 }) {
   const isBound = dataId != null && dataId !== "";
 
@@ -71,7 +73,16 @@ export default function Metric({
     displayValue =
       value !== undefined && value !== null && value !== "" ? value : null;
   } else if (isValidDataset) {
-    displayValue = computeMetricValue(dataset.data, field, aggregation);
+    const filteredRecords =
+      filterField && filterValue !== undefined
+        ? dataset.data.filter(
+            (item) =>
+              item != null &&
+              typeof item === "object" &&
+              item[filterField] === filterValue,
+          )
+        : dataset.data;
+    displayValue = computeMetricValue(filteredRecords, field, aggregation);
   }
 
   return (
