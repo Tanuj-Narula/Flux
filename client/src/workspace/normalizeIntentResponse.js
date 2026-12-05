@@ -43,6 +43,46 @@ function normalizeNode(node, isWindowRoot, depth = 0, index = 0) {
     next.props = { ...next.props, value: Number(next.props.value) };
   }
 
+  // Normalize unambiguous single-key equality filter objects on table/metric
+  if (
+    (next.type === "table" || next.type === "metric") &&
+    isPlainObject(next.props) &&
+    isPlainObject(next.props.filter)
+  ) {
+    const f = next.props.filter;
+    const keys = Object.keys(f);
+    let fieldKey = null;
+    let fieldVal;
+
+    if (
+      keys.length === 2 &&
+      typeof f.field === "string" &&
+      f.field.trim() !== "" &&
+      Object.hasOwn(f, "value")
+    ) {
+      fieldKey = f.field;
+      fieldVal = f.value;
+    } else if (keys.length === 1) {
+      fieldKey = keys[0];
+      fieldVal = f[fieldKey];
+    }
+
+    const isPrimitiveVal =
+      fieldVal === null ||
+      typeof fieldVal === "string" ||
+      typeof fieldVal === "boolean" ||
+      (typeof fieldVal === "number" && Number.isFinite(fieldVal));
+
+    if (fieldKey && isPrimitiveVal && next.props.filterField === undefined) {
+      const { filter: _removed, ...restProps } = next.props;
+      next.props = {
+        ...restProps,
+        filterField: fieldKey,
+        filterValue: fieldVal,
+      };
+    }
+  }
+
   // Assign unique string ID to new children missing IDs
   if (
     !isWindowRoot &&

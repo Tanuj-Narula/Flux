@@ -20,6 +20,8 @@ import normalizeIntentResponse from "../../workspace/normalizeIntentResponse";
 import tryLocalIntent from "../../workspace/tryLocalIntent";
 import validateIntentResponse from "../../workspace/validateIntentResponse";
 
+const EMPTY_ARRAY = [];
+
 const AI_MODES = [
   { id: "auto", label: "Auto" },
   { id: "adapt", label: "Adapt" },
@@ -47,10 +49,10 @@ const IntentAssistantPanel = forwardRef(function IntentAssistantPanel(
     (state) => state.pendingProposals[activeWorkspaceId] ?? null,
   );
   const conversation = useWorkspaceStore(
-    (state) => state.conversations[activeWorkspaceId] ?? [],
+    (state) => state.conversations[activeWorkspaceId] ?? EMPTY_ARRAY,
   );
   const undoStack = useWorkspaceStore(
-    (state) => state.undoStacks[activeWorkspaceId] ?? [],
+    (state) => state.undoStacks[activeWorkspaceId] ?? EMPTY_ARRAY,
   );
 
   const activeCollection =

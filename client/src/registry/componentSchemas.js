@@ -1,3 +1,5 @@
+import { componentSpec } from "../../../shared/componentSpec";
+
 const UNSAFE_OBJECT_KEYS = new Set([
   "__proto__",
   "constructor",
@@ -435,10 +437,7 @@ const tasksLikeSchema = {
 
 const componentSchemas = {
   text: {
-    canHaveChildren: false,
-    acceptedDatasetTypes: [],
-    allowedProps: ["content", "variant"],
-    requiredProps: ["content"],
+    ...componentSpec.text,
     validateProps: (props, path) => {
       const errors = [];
       const contentErr = validateSafeString(props.content, `${path}.content`, {
@@ -543,7 +542,15 @@ const componentSchemas = {
   table: {
     canHaveChildren: false,
     acceptedDatasetTypes: ["records"],
-    allowedProps: ["columns", "rows", "dataId", "sortBy", "sortOrder"],
+    allowedProps: [
+      "columns",
+      "rows",
+      "dataId",
+      "sortBy",
+      "sortOrder",
+      "filterField",
+      "filterValue",
+    ],
     requiredProps: ["columns"],
     validateProps: (props, path) => {
       const errors = [];
@@ -554,6 +561,28 @@ const componentSchemas = {
           maxLength: 100,
         });
         if (err) errors.push(err);
+      }
+
+      if (props.filterField !== undefined) {
+        const err = validateSafeString(props.filterField, `${path}.filterField`, {
+          maxLength: 80,
+        });
+        if (err) errors.push(err);
+        else if (isUnsafeKey(props.filterField)) {
+          errors.push(`${path}.filterField "${props.filterField}" is unsafe.`);
+        }
+      }
+
+      if (props.filterValue !== undefined) {
+        const v = props.filterValue;
+        const ok =
+          v === null ||
+          typeof v === "string" ||
+          typeof v === "boolean" ||
+          (typeof v === "number" && Number.isFinite(v));
+        if (!ok) {
+          errors.push(`${path}.filterValue must be a safe primitive value.`);
+        }
       }
 
       if (props.rows !== undefined) {

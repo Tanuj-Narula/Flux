@@ -152,6 +152,9 @@ function compileSingleView(view, index, rawDataId, dataset) {
           ...(dataId ? { dataId } : {}),
           columns: columns && columns.length > 0 ? columns : [{ key: "name", label: "Name" }],
           ...(view.sortBy ? { sortBy: view.sortBy, sortOrder: view.sortOrder || "asc" } : {}),
+          ...(view.filterField && view.filterValue !== undefined
+            ? { filterField: view.filterField, filterValue: view.filterValue }
+            : {}),
           ...(Array.isArray(view.rows) ? { rows: view.rows } : {}),
         },
       };

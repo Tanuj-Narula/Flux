@@ -6,6 +6,8 @@ export default function Table({
   dataId,
   sortBy,
   sortOrder = "asc",
+  filterField,
+  filterValue,
 }) {
   const isBound = dataId != null && dataId !== "";
 
@@ -41,8 +43,18 @@ export default function Table({
       ? rows
       : [];
 
+  const filteredRows =
+    filterField && filterValue !== undefined
+      ? rawRows.filter(
+          (row) =>
+            row != null &&
+            typeof row === "object" &&
+            row[filterField] === filterValue,
+        )
+      : rawRows;
+
   const activeRows = sortBy
-    ? [...rawRows].sort((a, b) => {
+    ? [...filteredRows].sort((a, b) => {
         const av = a?.[sortBy] ?? "";
         const bv = b?.[sortBy] ?? "";
         const cmp =
