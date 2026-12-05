@@ -2,7 +2,11 @@ import { Rnd } from "react-rnd";
 import WindowTitleBar from "./WindowTitleBar";
 import useWindowStore from "../../../stores/useWindowStore";
 
-export default function WindowFrame({ window, children }) {
+export default function WindowFrame({
+  window,
+  isWorkspaceActive = true,
+  children,
+}) {
   const focusWindow = useWindowStore((state) => state.focusWindow);
 
   const closeWindow = useWindowStore((state) => state.closeWindow);
@@ -29,7 +33,8 @@ export default function WindowFrame({ window, children }) {
       }
       style={{
         zIndex: window.zIndex,
-        display: window.isMinimized ? "none" : undefined,
+        display:
+          window.isMinimized || !isWorkspaceActive ? "none" : undefined,
       }}
       minWidth={280}
       minHeight={180}

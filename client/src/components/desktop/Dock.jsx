@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 
 import useWindowStore from "../../stores/useWindowStore";
+import useWorkspaceStore from "../../stores/useWorkspaceStore";
+import createDemoWorkspace from "../../workspace/createDemoWorkspace";
+import createCompositeDemo from "../../workspace/createCompositeDemo";
 
 const dockItems = [
   { id: "workspaces", icon: LayoutGrid, label: "Workspaces" },
@@ -43,17 +46,28 @@ function getAppIcon(type) {
 }
 
 export default function Dock({ onAction }) {
-  const windows = useWindowStore((state) => state.windows);
-  const activeWindowId = useWindowStore((state) => state.activeWindowId);
+  const allWindows = useWindowStore((state) => state.windows);
+  const activeWorkspaceId = useWorkspaceStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const activeWindowId = useWindowStore(
+    (state) =>
+      state.activeWindowByWorkspace[activeWorkspaceId] ?? state.activeWindowId,
+  );
   const openWindow = useWindowStore((state) => state.openWindow);
   const focusWindow = useWindowStore((state) => state.focusWindow);
   const restoreWindow = useWindowStore((state) => state.restoreWindow);
+
+  const windows = allWindows.filter(
+    (win) => win.workspaceId === activeWorkspaceId,
+  );
 
   function handleLaunchApp(app) {
     const offset = (windows.length % 6) * 28;
     openWindow({
       type: app.type,
       title: app.title,
+
       x: 100 + offset,
       y: 80 + offset,
     });
@@ -69,7 +83,7 @@ export default function Dock({ onAction }) {
 
   return (
     <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 p-2 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/10 shadow-2xl">
+      <div className="flex items-center gap-2 p-2 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/10 shadow-2xl overflow-auto">
         {dockItems.map((item) => {
           const Icon = item.icon;
 
@@ -92,6 +106,23 @@ export default function Dock({ onAction }) {
         })}
 
         <div className="w-px h-7 bg-white/10 mx-0.5 shrink-0" />
+        <button
+          onClick={createDemoWorkspace}
+          title="Launch connected workspace"
+          className="rounded-lg bg-white/10 px-3 py-2
+             text-sm hover:bg-white/20 shrink-0"
+        >
+          Demo Workspace
+        </button>
+
+        <button
+          onClick={createCompositeDemo}
+          title="Launch composite expense dashboard demo"
+          className="rounded-lg bg-white/10 px-3 py-2
+             text-sm hover:bg-white/20 shrink-0"
+        >
+          Composite Demo
+        </button>
 
         {applications.map((app) => {
           const Icon = app.icon;
@@ -134,9 +165,7 @@ export default function Dock({ onAction }) {
               return (
                 <button
                   key={win.id}
-                  title={
-                    win.isMinimized ? `Restore ${win.title}` : win.title
-                  }
+                  title={win.isMinimized ? `Restore ${win.title}` : win.title}
                   aria-label={
                     win.isMinimized
                       ? `Restore ${win.title}`

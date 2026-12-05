@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { UserCircle, ChevronDown } from "lucide-react";
+import { UserCircle } from "lucide-react";
+import WorkspaceSwitcher from "./WorkspaceSwitcher";
 
 export default function TopBar() {
   const [time, setTime] = useState(() => new Date());
@@ -17,10 +18,7 @@ export default function TopBar() {
       <div className="flex items-center gap-6">
         <h1 className="text-3xl font-bold tracking-tighter">flux.</h1>
 
-        <button className="flex items-center gap-2 text-base text-zinc-300">
-          Personal workspace
-          <ChevronDown size={14} />
-        </button>
+        <WorkspaceSwitcher />
       </div>
 
       <div className="flex items-center h-full gap-5 text-zinc-300">

@@ -1,27 +1,33 @@
 import { create } from "zustand";
+import useWorkspaceStore, { DEFAULT_WORKSPACE_ID } from "./useWorkspaceStore";
 
-const getTopWindowId = (windows) => {
+const getTopWindowId = (windows, workspaceId) => {
   const visibleWindows = windows.filter(
-    (window) => !window.isMinimized
+    (window) =>
+      !window.isMinimized &&
+      (workspaceId ? window.workspaceId === workspaceId : true),
   );
 
-  return visibleWindows.reduce(
-    (top, window) =>
-      !top || window.zIndex > top.zIndex
-        ? window
-        : top,
-    null
-  )?.id ?? null;
+  return (
+    visibleWindows.reduce(
+      (top, window) => (!top || window.zIndex > top.zIndex ? window : top),
+      null,
+    )?.id ?? null
+  );
 };
 
 const useWindowStore = create((set, get) => ({
   windows: [],
   activeWindowId: null,
+  activeWindowByWorkspace: {},
   highestZIndex: 0,
 
   openWindow: (config = {}) => {
     const id = crypto.randomUUID();
     const zIndex = get().highestZIndex + 1;
+    const workspaceId =
+      config.workspaceId ??
+      (useWorkspaceStore.getState().activeWorkspaceId || DEFAULT_WORKSPACE_ID);
 
     const newWindow = {
       type: "default",
@@ -32,6 +38,7 @@ const useWindowStore = create((set, get) => ({
       height: 350,
       props: {},
       ...config,
+      workspaceId,
       id,
       isMinimized: false,
       isMaximized: false,
@@ -41,6 +48,10 @@ const useWindowStore = create((set, get) => ({
     set((state) => ({
       windows: [...state.windows, newWindow],
       activeWindowId: id,
+      activeWindowByWorkspace: {
+        ...state.activeWindowByWorkspace,
+        [workspaceId]: id,
+      },
       highestZIndex: zIndex,
     }));
 
@@ -49,30 +60,41 @@ const useWindowStore = create((set, get) => ({
 
   closeWindow: (id) =>
     set((state) => {
-      const windows = state.windows.filter(
-        (window) => window.id !== id
-      );
+      const target = state.windows.find((w) => w.id === id);
+      const windows = state.windows.filter((window) => window.id !== id);
+      const wsId = target?.workspaceId;
+      const nextTopForWs = wsId ? getTopWindowId(windows, wsId) : null;
 
       return {
         windows,
         activeWindowId:
           state.activeWindowId === id
-            ? getTopWindowId(windows)
+            ? getTopWindowId(windows, wsId)
             : state.activeWindowId,
+        activeWindowByWorkspace: wsId
+          ? {
+              ...state.activeWindowByWorkspace,
+              [wsId]:
+                state.activeWindowByWorkspace[wsId] === id
+                  ? nextTopForWs
+                  : state.activeWindowByWorkspace[wsId],
+            }
+          : state.activeWindowByWorkspace,
       };
     }),
 
   focusWindow: (id) =>
     set((state) => {
-      const target = state.windows.find(
-        (window) => window.id === id
-      );
+      const target = state.windows.find((window) => window.id === id);
 
       if (!target || target.isMinimized) {
         return state;
       }
 
-      if (state.activeWindowId === id) {
+      if (
+        state.activeWindowId === id &&
+        state.activeWindowByWorkspace[target.workspaceId] === id
+      ) {
         return state;
       }
 
@@ -81,28 +103,40 @@ const useWindowStore = create((set, get) => ({
       return {
         highestZIndex: zIndex,
         activeWindowId: id,
+        activeWindowByWorkspace: {
+          ...state.activeWindowByWorkspace,
+          [target.workspaceId]: id,
+        },
         windows: state.windows.map((window) =>
-          window.id === id
-            ? { ...window, zIndex }
-            : window
+          window.id === id ? { ...window, zIndex } : window,
         ),
       };
     }),
 
   minimizeWindow: (id) =>
     set((state) => {
+      const target = state.windows.find((w) => w.id === id);
+      const wsId = target?.workspaceId;
       const windows = state.windows.map((window) =>
-        window.id === id
-          ? { ...window, isMinimized: true }
-          : window
+        window.id === id ? { ...window, isMinimized: true } : window,
       );
+      const nextTopForWs = wsId ? getTopWindowId(windows, wsId) : null;
 
       return {
         windows,
         activeWindowId:
           state.activeWindowId === id
-            ? getTopWindowId(windows)
+            ? getTopWindowId(windows, wsId)
             : state.activeWindowId,
+        activeWindowByWorkspace: wsId
+          ? {
+              ...state.activeWindowByWorkspace,
+              [wsId]:
+                state.activeWindowByWorkspace[wsId] === id
+                  ? nextTopForWs
+                  : state.activeWindowByWorkspace[wsId],
+            }
+          : state.activeWindowByWorkspace,
       };
     }),
 
@@ -115,9 +149,7 @@ const useWindowStore = create((set, get) => ({
   },
 
   toggleMaximize: (id) => {
-    const target = get().windows.find(
-      (window) => window.id === id
-    );
+    const target = get().windows.find((window) => window.id === id);
 
     if (!target) return;
 
@@ -131,9 +163,7 @@ const useWindowStore = create((set, get) => ({
   updateWindow: (id, updates) =>
     set((state) => ({
       windows: state.windows.map((window) =>
-        window.id === id
-          ? { ...window, ...updates }
-          : window
+        window.id === id ? { ...window, ...updates } : window,
       ),
     })),
 }));
